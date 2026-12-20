@@ -1,0 +1,150 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your route</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+{% include "menu.html" %}
+<div class="page"><header class="hero"><h1>Your proposed route</h1><p id="summary"></p></header>
+<div class="wrap">
+<p><button onclick="history.back()">Edit trip</button> <button onclick="print()">Print</button> <span id="tabs"></span></p>
+<div class="card" id="mapbox"><button id="big">Enlarge map</button><div id="map"></div></div>
+<div class="card" id="cost"></div>
+<label><input type="checkbox" id="veg"> Vegetarian restaurants only (as tagged on the map)</label>
+<p id="note" role="status"></p><div id="out"></div></div></div>
+<script src="/static/info.js"></script>
+<script>
+function spread(line){
+  const seen=[];
+  return line.map(p=>{
+    let q=p,k=0;
+    while(seen.some(s=>Math.abs(s[0]-q[0])<0.0015&&Math.abs(s[1]-q[1])<0.0015)){k++;q=[p[0]+0.0012*k*Math.sin(k*2.4),p[1]+0.0012*k*Math.cos(k*2.4)]}
+    seen.push(q); return q;
+  });
+}
+const fmt=m=>(m>=60?Math.floor(m/60)+' h ':'')+(m%60?m%60+' min':'');
+const COLORS=['#1f6f78','#a8683c','#3d5a80','#7a4e6d'];
+const TICKETS={'Charminar':25,'Golconda Fort':25,'Salar Jung Museum':50,'Chowmahalla Palace':100,'Qutb Shahi Tombs':40,'Nehru Zoological Park':80,'Birla Science Museum':100,'Shilparamam':60,'Lalbagh Garden':50,'Bangalore Palace':250,'Tipu Sultan Summer Palace':25,'Visvesvaraya Museum':100,'Bannerghatta National Park':300,'Fort St. George':25,'Government Museum':25,'Guindy National Park':30,'Mysore Palace':120,'Mysuru Zoo':100,'Brindavan Gardens':100,'Jaganmohan Art Gallery':100,'Rail Museum':50,'Mattancherry Palace':10,'Paradesi Synagogue':10,'Hill Palace Museum':30,'Kerala Folklore Museum':200,'Submarine Museum':70,'Aircraft Museum':70,'Vizag Zoo':80,'Kailasagiri':20};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const d=JSON.parse(sessionStorage.getItem('plan')||localStorage.getItem('plan')||'null');
+if(!d){location.replace('/cities');throw 0}
+const fuel=d.mode!='walk', map=L.map('map'), layer=L.layerGroup().addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
+$('big').onclick=()=>{const b=$('mapbox').classList.toggle('big');$('big').textContent=b?'Close map':'Enlarge map';map.invalidateSize()};
+addEventListener('resize',()=>map.invalidateSize());
+const plans=[{name:'My places',days:d.days},...d.options];
+const dist=(a,b)=>map.distance([a.lat,a.lon],[b.lat,b.lon]);
+const near=(list,s,max)=>list.filter(x=>dist(x,s)<=max).sort((a,b)=>dist(a,s)-dist(b,s)).slice(0,3)
+  .map(x=>esc(x.name)+' ('+(dist(x,s)/1000).toFixed(1)+' km)').join(', ')||'none found nearby';
+let food=null, pumps=[], current=0;
+function list(){
+  const o=plans[current];
+  $('out').innerHTML=o.days.map((day,n)=>{
+    let lunch=false, prev=d.start;
+    const km=day.stops.reduce((a,s)=>a+s.km,0).toFixed(1);
+    const nearFood=s=>food?'<p class="extra">🍽 '+near($('veg').checked?food.filter(x=>x.veg):food,s,1500)+(fuel?'<br>⛽ '+near(pumps,s,6000):'')+'</p>':'';
+    return '<div class="card"><h2>Day '+(n+1)+', '+day.date+'</h2><p>'+km+' km, '+Math.floor(day.total/60)+' h '+day.total%60+' min</p>'
+      +'<div class="flow"><div class="box start"><b>Start: '+esc(d.start.name)+'</b></div>'
+      +day.stops.map((s,i)=>{
+        const eat=!lunch&&s.leave>='12:30'; if(eat)lunch=true;
+        return '<div class="arrow">↓ '+s.km+' km · '+s.travel+' min by '+d.mode+'</div>'
+          +'<div class="box" data-name="'+esc(s.name)+'"><div class="rpic"></div><div class="inner"><span class="time">'+s.arrive+' – '+s.leave+'</span><h3>'+(i+1)+'. '+esc(s.name)+'</h3><div class="meta">Plan about '+fmt(s.visit_min)+' here</div>'
+          +'<p class="desc" data-name="'+esc(s.name)+'">'+esc(INFO[s.name]||'')+'</p>'+nearFood(s)
+          +(eat?'<p class="extra"><b>Good time for lunch</b></p>':'')+(s.lunch?'<p class="extra"><b>Lunch break, 45 min</b></p>':'')
+          +'<button data-up="'+n+','+i+'">Move up</button> <button data-del="'+n+','+i+'">Remove</button></div></div>';
+      }).join('')+'</div></div>';
+  }).join('');
+  fillDesc();
+  $('out').querySelectorAll('[data-up],[data-del]').forEach(b=>b.onclick=()=>{
+    const [n,i]=(b.dataset.up||b.dataset.del).split(',').map(Number), day=o.days[n];
+    if(b.dataset.del)day.stops.splice(i,1); else if(i)day.stops.splice(i-1,2,day.stops[i],day.stops[i-1]);
+    retime(day); localStorage.setItem('plan',JSON.stringify(d)); sessionStorage.setItem('plan',JSON.stringify(d)); draw();
+  });
+  cost();
+}
+const wiki={};
+function info(name){
+  return wiki[name]=wiki[name]||fetch('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:name+' '+d.start.city,gsrlimit:1,prop:'pageimages|extracts',exintro:1,explaintext:1,exsentences:2,pithumbsize:600}))
+    .then(r=>r.json()).then(j=>Object.values(j.query.pages)[0]).catch(()=>({}));
+}
+function fillDesc(){
+  document.querySelectorAll('.box[data-name]').forEach(async box=>{
+    const p=await info(box.dataset.name), desc=box.querySelector('.desc'), pic=box.querySelector('.rpic');
+    if(!desc.textContent)desc.textContent=p.extract||'';
+    if(p.thumbnail&&!pic.firstChild){const i=new Image(); i.src=p.thumbnail.source; i.alt=''; pic.appendChild(i)} else if(!p.thumbnail)pic.remove();
+  });
+}
+function retime(day){
+  const [h,m]=d.begin.split(':').map(Number), clock=x=>String(Math.floor(x/60)%24).padStart(2,'0')+':'+String(Math.round(x)%60).padStart(2,'0');
+  let now=h*60+m, prev=d.start;
+  const lunch=day.stops.some(s=>s.lunch); let ate=false;
+  day.stops.forEach(s=>{
+    s.km=+(dist(prev,s)*1.3/1000).toFixed(1); s.travel=Math.round(s.km/(d.mode=='walk'?5:25)*60);
+    now+=s.travel; s.arrive=clock(now); now+=s.visit_min||0; s.leave=clock(now); prev=s;
+    s.lunch=lunch&&!ate&&now>=720; if(s.lunch){now+=45;ate=true}
+  });
+  day.total=Math.round(now-h*60-m);
+}
+function cost(){
+  const stops=plans[current].days.flatMap(x=>x.stops), km=stops.reduce((a,s)=>a+s.km,0), city=d.start.city;
+  const rate={Hyderabad:116,Bengaluru:112,Chennai:108}[city]||112, mileage=d.mode=='bike'?45:15;
+  const petrol=fuel?Math.round(km/mileage*rate):0;
+  const tickets=stops.reduce((a,s)=>a+(TICKETS[s.name]||0),0), meals=plans[current].days.length*2*200;
+  $('cost').innerHTML='<h2>Estimated cost: about ₹'+(petrol+tickets+meals)+'</h2><p>'+(fuel?'Petrol ₹'+petrol+' ('+km.toFixed(1)+' km at '+mileage+' km per litre, ₹'+rate+' per litre) · ':'')+'Entry tickets ₹'+tickets+' per adult · Meals ₹'+meals+' per person (2 a day at ₹200)</p><small>Ticket and meal amounts are rough estimates, not checked prices.</small>';
+}
+$('veg').onchange=list;
+async function draw(){
+  const o=plans[current]; layer.clearLayers(); const bounds=[[d.start.lat,d.start.lon]];
+  map.fitBounds(bounds,{maxZoom:12});
+  for(const [n,day] of o.days.entries()){
+    const pts=[d.start,...day.stops], line=spread(pts.map(p=>[p.lat,p.lon])); bounds.push(...line);
+    pts.forEach((p,i)=>L.marker(line[i],{icon:L.divIcon({className:'',iconSize:[28,28],html:'<div class="num" style="background:'+COLORS[n%4]+'">'+(i?i:'S')+'</div>'})}).bindTooltip(esc(i?'Day '+(n+1)+', '+i+': '+p.name:p.name)).addTo(layer));
+    const path=L.polyline(line,{color:COLORS[n%4],weight:4,opacity:.85}).addTo(layer);
+    if(fuel)try{
+      const r=(await (await fetch('https://router.project-osrm.org/route/v1/driving/'+pts.map(p=>p.lon+','+p.lat).join(';')+'?overview=full&geometries=geojson')).json()).routes[0];
+      path.setLatLngs(r.geometry.coordinates.map(c=>[c[1],c[0]]));
+      r.legs.forEach((l,i)=>day.stops[i].km=+(l.distance/1000).toFixed(1));
+    }catch(e){}
+  }
+  map.fitBounds(bounds,{padding:[30,30]}); list();
+}
+const SERVERS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+async function overpass(body,why){
+  for(let round=0;round<2;round++){
+    for(const url of SERVERS){
+      const host=new URL(url).hostname, ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),30000);
+      try{
+        const r=await fetch(url,{method:'POST',body:new URLSearchParams({data:body}),signal:ctl.signal});
+        if(r.ok)return (await r.json()).elements;
+        why.push(host+': error '+r.status);
+      }catch(e){why.push(host+': '+(e.name=='AbortError'?'too slow':'blocked or offline'))}
+      finally{clearTimeout(timer)}
+    }
+    await new Promise(r=>setTimeout(r,3000));
+  }
+  return null;
+}
+async function nearby(){
+  const stops=[...new Map(plans.flatMap(p=>p.days.flatMap(x=>x.stops)).map(s=>[s.lat+','+s.lon,s])).values()];
+  const q=(filter,r)=>'('+stops.map(s=>'nwr(around:'+r+','+s.lat+','+s.lon+')'+filter+';').join('')+');out center 600;';
+  const pick=e=>({name:e.tags.name||e.tags.brand||e.tags.operator||'Petrol pump',type:e.tags.amenity,veg:['yes','only'].includes(e.tags['diet:vegetarian'])||/vegetarian/.test(e.tags.cuisine||''),lat:e.lat??e.center.lat,lon:e.lon??e.center.lon});
+  $('note').textContent='Finding restaurants'+(fuel?' and petrol pumps':'')+'. This can take up to a minute…';
+  const why=[];
+  const el=await overpass('[out:json][timeout:25];'+q('[amenity=restaurant][name]',1500)+(fuel?q('[amenity=fuel]',6000):''),why);
+  if(!el){
+    food=[];pumps=[];
+    $('note').innerHTML='Could not load restaurants'+(fuel?' and petrol pumps':'')+' ('+why.slice(0,3).join('; ')+'). <button id="retry">Try again</button>';
+    $('retry').onclick=nearby; list(); return;
+  }
+  const found=el.map(pick); food=found.filter(x=>x.type=='restaurant'); pumps=found.filter(x=>x.type=='fuel');
+  $('note').textContent=(fuel?'Check your fuel before you start. ':'')+'Food and fuel data from OpenStreetMap. Meal breaks are not counted in the times.';
+  list();
+}
+function show(k){
+  current=k;
+  $('tabs').innerHTML=plans.length>1?plans.map((p,i)=>'<button data-k="'+i+'"'+(i==k?' disabled':'')+'>'+p.name+(i==k?' ✓':'')+'</button>').join(' '):'';
+  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>show(+b.dataset.k));
+  draw();
+}
+$('summary').textContent='Start: '+d.start.name+'. Travel times: '+d.source+'.'+(d.skipped.length?' Did not fit: '+d.skipped.join(', ')+'.':'')+' '+d.tips.join(' ');
+show(0); nearby();
+</script></html>

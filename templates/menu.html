@@ -1,0 +1,4 @@
+<nav><button type="button" id="dots" aria-label="Menu">&#8942;</button><b>TourRoute</b></nav>
+<aside id="panel" hidden><a href="/cities">All cities</a>
+{% for c in nav_cities() %}<a href="/city/{{c.city}}">{{c.city}}</a>{% endfor %}<a href="/logout">Log out</a></aside>
+<script>document.getElementById('dots').onclick=()=>{const p=document.getElementById('panel');p.hidden=!p.hidden;document.body.classList.toggle('open',!p.hidden);setTimeout(()=>dispatchEvent(new Event('resize')),100)}</script>

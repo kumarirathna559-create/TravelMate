@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TourRoute South India</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font:16px/1.5 system-ui;color:#16323a;
+  background:linear-gradient(rgba(10,31,42,.45),rgba(10,31,42,.2)),url(/static/taj.jpg) center/cover no-repeat fixed;
+  display:flex;align-items:center;justify-content:center}
+h1{font-family:Georgia,serif;line-height:1.15;margin:0 0 6px}
+input,button{font:inherit;padding:12px;border-radius:30px;border:1px solid #9ab}
+button{background:#0891a6;color:#fff;border:0;cursor:pointer}
+button:hover{background:#067a8d}
+form{width:min(360px,90vw);background:rgba(255,255,255,.92);padding:28px;border-radius:20px;
+  box-shadow:0 10px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:10px;z-index:1}
+p{margin:0}
+[role=alert]{color:#a12d2d;min-height:1.2em}
+</style>
+<form method="post"><h1>Welcome, traveller</h1>
+{% if session.user %}<p>Signed in as {{session.user}}. <a href="/cities">Continue to cities</a> or <a href="/logout">log out</a>.</p>{% endif %}
+<p role="alert">{{error}}</p>
+<input name="name" placeholder="Username" aria-label="Username" required autocomplete="username">
+<input name="password" type="password" placeholder="Password" aria-label="Password" required autocomplete="current-password">
+<button name="action" value="login">Log in</button>
+<button name="action" value="register">Create account</button></form></html>

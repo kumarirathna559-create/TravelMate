@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TourRoute South India</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font:16px/1.5 system-ui}
+h1{font-family:Georgia,serif;line-height:1.15}
+input,button,.btn{font:inherit;padding:12px;border-radius:30px;border:1px solid #9ab}
+button,.btn{background:#0891a6;color:#fff;cursor:pointer;text-decoration:none}
+body{background:#0b0f2e url(/static/cbg.jpg) center/cover fixed;color:#fff;}
+header{width:100%;display:flex;gap:20px;padding:16px 4%;background:#070a20b3}
+header span{margin-left:auto}header a{color:#fff}
+main{width:100%;min-height:calc(100vh - 60px);display:flex;flex-direction:column;padding:16px 4% 32px}
+.grid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:20px}
+.card{min-height:180px;display:flex;flex-direction:column;justify-content:flex-end;padding:24px;border-radius:18px;background:#0a0f3399;border:1px solid #7fffd4aa;color:#fff;text-decoration:none}
+.card:hover,.card:focus-visible{background:#1c6f7acc}
+.card b{font:700 clamp(1.6rem,3vw,2.6rem) Georgia,serif}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+</style>
+<header><b>TourRoute</b><span>Hello, {{user}}</span><a href="/logout">Log out</a></header>
+<main><h1>Where to next?</h1><div class="grid">
+{% for c in cities %}<a class="card" href="/city/{{c.city}}"><b>{{c.city}}</b><span>{{c.n}} places to explore{% if rv.get(c.city) %} · ★ {{rv[c.city].avg}} ({{rv[c.city].n}} reviews){% endif %}</span></a>{% endfor %}
+</div><p><small>City photos: Wikipedia</small></p></main><script>
+const landmark={Bengaluru:'Vidhana Soudha',Chennai:'Kapaleeshwarar Temple',Hyderabad:'Charminar',Kochi:'Chinese fishing nets',Mysuru:'Mysore Palace',Visakhapatnam:'Visakhapatnam'};
+document.querySelectorAll('.card').forEach(async card=>{
+  const city=card.querySelector('b').textContent;
+  try{
+    const q=new URLSearchParams({action:'query',format:'json',origin:'*',redirects:1,titles:landmark[city]||city,prop:'pageimages',pithumbsize:800});
+    const page=Object.values((await (await fetch('https://en.wikipedia.org/w/api.php?'+q)).json()).query.pages)[0];
+    const img=new Image();
+    img.onload=()=>card.style.background='linear-gradient(transparent 35%,#000d),url("'+img.src+'") center/cover';
+    img.src=page.thumbnail.source;
+  }catch(e){}
+});
+</script></html>

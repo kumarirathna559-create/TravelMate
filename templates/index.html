@@ -1,0 +1,120 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{city}} planner</title>
+<link rel="stylesheet" href="/static/style.css">
+{% include "menu.html" %}
+<div class="page"><header class="hero"><h1>Plan your {{city}} trip</h1><p>Fill in your details, then see your route on the next page.</p></header>
+<form class="wrap" id="form">
+<div class="card grid">
+<label>Start from <select id="start">{% for p in starts %}<option value="{{p.id}}" data-lat="{{p.lat}}" data-lon="{{p.lon}}">{{p.name}}</option>{% endfor %}</select></label>
+<label>Start date <input type="date" id="date" required></label>
+<label>Days <input type="number" id="days" value="1" min="1" max="7" required></label>
+<label>Daily start time <input type="time" id="begin" value="09:00" required></label>
+<label>Hours per day <input type="number" id="hours" value="8" min="1" max="16" required></label>
+<label>Travel by <select id="mode"><option value="car">Car</option><option value="bike">Bike</option><option value="walk">Walk</option></select></label>
+<label>Or start from your hotel <input id="hotel" placeholder="Hotel name or area"></label>
+<label><input type="checkbox" id="lunch" checked> Add a 45 min lunch break</label>
+<label><input type="checkbox" id="traffic" checked> Allow extra time for traffic</label>
+<label><input type="checkbox" id="back"> Return to start each day</label>
+</div>
+<div class="card"><h2>What visitors say about {{city}}</h2><div id="recent">Loading reviews…</div><p class="hint">Visited a place? Open it below and tap <b>Reviews</b> to rate it and recommend it to others.</p></div>
+<div class="card"><h2>Choose your places</h2>
+<p class="hint"><span id="count">0</span> of 12 selected. Tick “Prefer” on a category to visit those places first.</p>
+{% for cat, list in groups.items() %}<section class="cat c-{{cat}}">
+<div class="cathead"><h3>{{cat}}</h3><label class="prefer"><input type="checkbox" class="interest" value="{{cat}}"> Prefer</label></div>
+<div class="cards">{% for p in list %}<label class="pcard"><input type="checkbox" name="place" value="{{p.id}}" data-name="{{p.name}}">
+<div class="pic">Loading photo…</div><div class="pbody"><b>{{p.name}}</b><span class="mins">⏱ {{p.visit_min}} min</span><p class="pdesc"></p><div class="rate"><span class="stars">Loading ratings…</span> <button type="button" class="rv">Reviews</button></div></div><span class="tick">✓</span></label>{% endfor %}</div></section>{% endfor %}
+</div>
+<p id="msg" role="alert"></p><button>Plan my route</button> <small>Photos and some descriptions: Wikipedia</small> <a href="/result">Open last saved plan</a>
+</form></div>
+<dialog id="rd"><h2 id="rtitle"></h2><div id="rlist"></div>
+<form id="rform"><label>Your rating <select name="rating"><option value="5">5 – Excellent</option><option value="4">4 – Very good</option><option value="3">3 – Average</option><option value="2">2 – Poor</option><option value="1">1 – Bad</option></select></label>
+<label>Your review <textarea name="comment" maxlength="500" rows="3"></textarea></label>
+<label><input type="checkbox" id="rrec" checked> I recommend this place</label>
+<label>Add a photo (optional, up to 3 MB) <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+<p id="rmsg" role="status"></p><button>Submit review</button> <button type="button" id="rclose">Close</button></form></dialog>
+<script src="/static/info.js"></script>
+<script>
+const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)];
+$('date').valueAsDate=new Date();
+all('[name=place]').forEach(async c=>{
+  const name=c.dataset.name, box=c.closest('.pcard'), pic=box.querySelector('.pic'), desc=box.querySelector('.pdesc');
+  desc.textContent=INFO[name]||'';
+  try{
+    const q=new URLSearchParams({action:'query',format:'json',origin:'*',generator:'search',gsrsearch:name+' {{city}}',gsrlimit:1,prop:'pageimages|extracts',exintro:1,explaintext:1,exsentences:2,pithumbsize:400});
+    const page=Object.values((await (await fetch('https://en.wikipedia.org/w/api.php?'+q)).json()).query.pages)[0];
+    if(!INFO[name])desc.textContent=page.extract||'';
+    if(!page.thumbnail)throw 0;
+    const img=new Image(); img.src=page.thumbnail.source; img.alt=page.title; pic.replaceChildren(img);
+  }catch(e){pic.textContent='Photo not available'}
+});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+function paint(data){
+  all('[name=place]').forEach(c=>{
+    const st=data[c.value], box=c.closest('.pcard');
+    box.querySelector('.stars').textContent=st?'★ '+st.avg+' ('+st.n+') · '+st.rec+'% recommend':'No reviews yet';
+  });
+}
+async function loadRecent(){
+  try{
+    const rows=await (await fetch('/city-reviews/{{city}}')).json();
+    $('recent').innerHTML=rows.length?rows.map(r=>'<div class="rev"><b>'+esc(r.place)+'</b> ★'+r.rating+' by '+esc(r.username)+'<br>'+esc(r.comment||'')+(r.photo?'<br><img src="/static/uploads/'+r.photo+'" alt="Visitor photo" style="max-height:120px">':'')+'</div>').join(''):'<p>No reviews for {{city}} yet. Be the first.</p>';
+  }catch(e){$('recent').textContent='Could not load reviews.'}
+}
+const refresh=async()=>{paint(await fetch('/stats/{{city}}').then(r=>r.json()).catch(()=>({}))); loadRecent()};
+refresh();
+const dlg=$('rd'); let curPlace=0;
+async function loadReviews(){
+  const rows=await (await fetch('/reviews/'+curPlace)).json();
+  $('rlist').innerHTML=rows.length?rows.map(r=>'<div class="rev"><b>'+esc(r.username)+'</b> ★'+r.rating+(r.recommend?' · recommends this place':'')+'<br>'+esc(r.comment||'')+(r.photo?'<br><img src="/static/uploads/'+r.photo+'" alt="Visitor photo">':'')+'</div>').join(''):'<p>No reviews yet. Be the first.</p>';
+}
+all('.rv').forEach(b=>b.onclick=()=>{
+  const c=b.closest('.pcard').querySelector('[name=place]'); curPlace=c.value; $('rtitle').textContent=c.dataset.name; $('rmsg').textContent=''; loadReviews(); dlg.showModal();
+});
+$('rclose').onclick=()=>dlg.close();
+$('rform').onsubmit=async e=>{
+  e.preventDefault(); const fd=new FormData($('rform')); fd.set('place_id',curPlace); fd.set('recommend',$('rrec').checked?1:0);
+  const r=await fetch('/review',{method:'POST',body:fd}), j=await r.json();
+  $('rmsg').textContent=j.error||'Thank you, your review is saved.';
+  if(r.ok){$('rform').reset(); loadReviews(); refresh()}
+};
+const count=()=>{$('count').textContent=all('[name=place]:checked').length};
+all('[name=place]').forEach(c=>c.onchange=()=>{
+  if(all('[name=place]:checked').length>12){c.checked=false;$('msg').textContent='You can choose up to 12 places.'}
+  count();
+});
+const ALIAS={Mysuru:['Mysuru','Mysore'],Bengaluru:['Bengaluru','Bangalore'],Kochi:['Kochi','Cochin'],Chennai:['Chennai','Madras'],Visakhapatnam:['Visakhapatnam','Vizag']};
+async function findPlace(text){
+  const xy=text.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if(xy)return {lat:+xy[1],lon:+xy[2]};
+  const o=$('start').options[0], lat=+o.dataset.lat, lon=+o.dataset.lon;
+  const close=p=>Math.abs(p.lat-lat)<0.6&&Math.abs(p.lon-lon)<0.6;
+  const base='https://nominatim.openstreetmap.org/search?format=json&limit=5&';
+  const urls=[base+'bounded=1&viewbox='+[lon-0.4,lat+0.4,lon+0.4,lat-0.4].join(',')+'&q='+encodeURIComponent(text),
+    ...(ALIAS['{{city}}']||['{{city}}']).map(a=>base+'q='+encodeURIComponent(text+', '+a+', India'))];
+  for(const u of urls){
+    try{const f=await (await fetch(u)).json(); const hit=f.map(x=>({lat:+x.lat,lon:+x.lon})).find(close); if(hit)return hit}catch(e){}
+  }
+  try{
+    const g=await (await fetch('https://photon.komoot.io/api/?limit=5&lat='+lat+'&lon='+lon+'&q='+encodeURIComponent(text))).json();
+    return g.features.map(x=>({lat:x.geometry.coordinates[1],lon:x.geometry.coordinates[0]})).find(close);
+  }catch(e){}
+}
+$('form').onsubmit=async e=>{
+  e.preventDefault(); $('msg').textContent='Planning…';
+  try{
+    let custom=null;
+    if($('hotel').value.trim()){
+      const spot=await findPlace($('hotel').value.replace(/[()]/g,' ').trim());
+      if(!spot){$('msg').textContent='Hotel not found. Type the area name, or coordinates as latitude, longitude.';return}
+      custom={name:$('hotel').value.trim()||'My hotel',...spot};
+    }
+    const r=await fetch('/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({custom,lunch:$('lunch').checked,traffic:$('traffic').checked,
+      start:$('start').value,date:$('date').value,days:$('days').value,begin:$('begin').value,hours:$('hours').value,mode:$('mode').value,back:$('back').checked,
+      places:all('[name=place]:checked').map(c=>c.value),interests:all('.interest:checked').map(c=>c.value)})});
+    const d=await r.json();
+    if(d.error){$('msg').textContent=d.error;return}
+    const saved=JSON.stringify({...d,mode:$('mode').value,begin:$('begin').value});
+    sessionStorage.setItem('plan',saved); localStorage.setItem('plan',saved);
+    $('msg').textContent=''; location.href='/result';
+  }catch(err){$('msg').textContent='Could not plan. Check that the app and MySQL are running.'}
+};
+</script></html>
